@@ -1,0 +1,294 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#3A2452">
+    <title>my-VibeBoard — Vision 2027</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='15' fill='%233A2452'/%3E%3Ctext x='32' y='45' text-anchor='middle' font-family='Arial,sans-serif' font-size='42' font-weight='700' fill='white'%3EV%3C/text%3E%3C/svg%3E">
+    <script>
+      try {
+        if (localStorage.getItem("my_vibeboard_session")) {
+          document.documentElement.dataset.sessionActive = "true";
+        }
+      } catch {}
+    </script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="./src/styles.css">
+    <script type="module" src="./src/app.js"></script>
+  </head>
+  <body>
+    <section id="auth-gate" aria-labelledby="auth-gate-title">
+      <div class="auth-panel" id="auth-panel">
+        <a class="auth-brand" href="#magnetic-wall"><span class="brand-mark" aria-hidden="true">V</span> my-VibeBoard</a>
+        <p class="auth-kicker">YOUR SPACE, YOURS ONLY</p>
+        <h1 id="auth-gate-title">Make room for what matters.</h1>
+        <p class="auth-description">Sign in with Google or email and password to keep your boards and notes private across devices, or continue locally on this device.</p>
+        <div class="auth-tabs" role="tablist" aria-label="Account options">
+          <button type="button" class="auth-tab is-active" data-auth-tab="sign-in" role="tab" aria-selected="true" data-testid="auth-tab-sign-in">Sign In</button>
+          <button type="button" class="auth-tab" data-auth-tab="create" role="tab" aria-selected="false" data-testid="auth-tab-create">Create Account</button>
+        </div>
+        <p id="auth-error" class="auth-error" role="alert"></p>
+        <form id="auth-form" class="auth-form">
+          <label class="auth-field" data-auth-field="name" hidden>
+            <span>Full Name</span>
+            <input id="auth-full-name" name="name" type="text" autocomplete="name" required data-testid="auth-full-name">
+          </label>
+          <label class="auth-field" data-auth-field="birthday" hidden>
+            <span>Birthday</span>
+            <input id="auth-birthday" name="birthday" type="date" autocomplete="bday" required data-testid="auth-birthday">
+          </label>
+          <label class="auth-field">
+            <span>Email</span>
+            <input id="auth-email" name="email" type="email" autocomplete="email" required data-testid="auth-email">
+          </label>
+          <label class="auth-field">
+            <span>Password</span>
+            <input id="auth-password" name="password" type="password" autocomplete="current-password" minlength="6" required data-testid="auth-password">
+          </label>
+          <button id="auth-submit" class="primary-button auth-submit" type="submit" data-testid="auth-submit">Sign In</button>
+        </form>
+        <button id="google-signin" class="google-signin" type="button" data-testid="google-signin">Continue with Google</button>
+        <a id="continue-local" class="continue-local" href="#" data-testid="continue-local">Continue in Local Mode</a>
+      </div>
+    </section>
+
+    <main id="app-shell">
+      <section id="magnetic-wall" class="magnetic-wall" aria-label="Magnetic vision wall">
+        <header class="topbar">
+          <a class="brand" href="#magnetic-wall" aria-label="my-VibeBoard home">
+            <span class="brand-mark" aria-hidden="true">V</span>
+            <span>my-VibeBoard</span>
+          </a>
+          <div class="toolbar" role="toolbar" aria-label="Board controls">
+            <div class="board-tools">
+              <label class="sr-only" for="board-switcher">Current board</label>
+              <select id="board-switcher" class="board-switcher" data-testid="board-switcher" aria-label="Current board"></select>
+              <button id="new-board-button" class="icon-button" type="button" data-testid="new-board-button" aria-label="Create board" title="Create board">＋</button>
+              <button id="rename-board-button" class="icon-button" type="button" data-testid="rename-board-button" aria-label="Rename board" title="Rename board">✎</button>
+              <button id="delete-board-button" class="icon-button danger-hover" type="button" data-testid="delete-board-button" aria-label="Delete board" title="Delete board">⌫</button>
+            </div>
+            <span class="toolbar-divider" aria-hidden="true"></span>
+            <div class="add-card-wrap">
+              <button id="add-card-button" class="primary-button" type="button" data-testid="add-card-button" aria-haspopup="menu" aria-expanded="false">
+                <span aria-hidden="true">＋</span> Stick Magnet <span class="menu-caret" aria-hidden="true">▾</span>
+              </button>
+              <div id="add-card-menu" class="add-card-menu" role="menu" aria-label="Stick a magnet" hidden>
+                <button type="button" role="menuitem" data-card-type="goal" data-testid="add-goal-card"><span class="menu-glyph">◎</span> Goal magnet</button>
+                <button type="button" role="menuitem" data-card-type="countdown" data-testid="add-countdown-card"><span class="menu-glyph">◷</span> Countdown magnet</button>
+                <button type="button" role="menuitem" data-card-type="image" data-testid="add-image-card"><span class="menu-glyph">▧</span> Image magnet</button>
+                <button type="button" role="menuitem" data-card-type="note" data-testid="add-note-card"><span class="menu-glyph">▤</span> Note magnet</button>
+              </div>
+            </div>
+            <span class="toolbar-divider" aria-hidden="true"></span>
+            <button id="grid-snap-button" class="toggle-button is-active" type="button" data-testid="grid-snap-toggle" aria-pressed="true">
+              <span class="grid-icon" aria-hidden="true">⠿</span> Grid Snap
+            </button>
+            <div class="mode-switch" role="group" aria-label="Board mode">
+              <button id="edit-mode-button" type="button" data-testid="mode-edit" aria-pressed="true">Edit</button>
+              <button id="focus-mode-button" type="button" data-testid="mode-focus" aria-pressed="false">Focus</button>
+            </div>
+            <button id="sound-toggle" class="theme-toggle sound-toggle" type="button" data-testid="sound-toggle" aria-pressed="true" aria-label="Mute magnet sound" title="Mute magnet sound">
+              <span id="sound-icon" aria-hidden="true">♫</span>
+              <span>Sound</span>
+            </button>
+            <button id="theme-toggle" class="theme-toggle" type="button" data-testid="theme-toggle" aria-pressed="false" aria-label="Switch to light mode">
+              <span id="theme-icon" aria-hidden="true">☼</span>
+              <span id="theme-label">Dark</span>
+            </button>
+            <div class="account-tools">
+              <span id="profile-greeting" class="profile-greeting" hidden></span>
+              <button id="auth-button" class="auth-button" type="button" data-testid="auth-button">
+                <span id="auth-avatar" class="auth-avatar" aria-hidden="true">?</span>
+                <span id="auth-identity">Sign in</span>
+              </button>
+              <button id="signout-button" class="signout-button" type="button" data-testid="signout-button" hidden>Sign Out</button>
+            </div>
+          </div>
+        </header>
+
+        <div class="wall-intro" aria-label="Board introduction">
+          <p class="eyebrow">A LITTLE SPACE FOR BIG THINGS</p>
+          <h1 id="board-title">Vision 2027</h1>
+          <p class="wall-subtitle">A magnetic wall for the things you want to make real.</p>
+        </div>
+        <div id="status-message" class="status-message" role="status" aria-live="polite"></div>
+
+        <section class="canvas-viewport" aria-label="Your magnetic board">
+          <div id="board-canvas" class="board-canvas" aria-label="Magnets on your board"></div>
+        </section>
+
+        <div class="wall-size-controls" role="group" aria-label="Wall size controls">
+          <button id="wall-fit-button" class="wall-size-button" type="button" data-testid="wall-fit">Fit to Screen</button>
+          <button id="wall-expand-button" class="wall-size-button" type="button" data-testid="wall-expand">Expand Wall (+)</button>
+          <button id="wall-shrink-button" class="wall-size-button" type="button" data-testid="wall-shrink">Compact Wall (-)</button>
+        </div>
+      </section>
+
+      <div class="workstation-transition">
+        <a class="workspace-entry-link" href="#my-VibeBoard" data-testid="workspace-scroll-link">Personal Notepad ↓</a>
+      </div>
+      <section id="my-VibeBoard" aria-labelledby="workspace-title">
+        <div class="workspace-inner">
+          <header class="workspace-heading">
+            <div>
+              <p class="eyebrow"><span class="eyebrow-dot" aria-hidden="true"></span> YOUR PRIVATE CORNER</p>
+              <h2 id="workspace-title">my-VibeBoard</h2>
+              <p>Personal Notepad &amp; Necessities — a calm place to write things down, then pin what matters to your wall.</p>
+            </div>
+            <a class="back-to-wall" href="#magnetic-wall" data-testid="back-to-wall-link">↑ Back to the wall</a>
+          </header>
+          <div class="notepad-layout">
+            <article class="workspace-card notepad-panel" data-testid="scratchpad-card">
+              <header class="notepad-panel-heading">
+                <div class="module-heading">
+                  <div class="module-icon brain-icon" aria-hidden="true">✳</div>
+                  <div>
+                    <p class="module-kicker">PERSONAL NOTEPAD</p>
+                    <h3>Your pages</h3>
+                  </div>
+                </div>
+                <button id="note-new-button" class="secondary-button" type="button" data-testid="note-new-button">＋ New Note</button>
+              </header>
+              <div id="note-tabs" class="note-tabs" role="tablist" aria-label="Notepad pages" data-testid="note-tabs"></div>
+              <div class="note-editor">
+                <div class="note-title-row">
+                  <label class="sr-only" for="notepad-title">Note title</label>
+                  <input id="notepad-title" class="notepad-title" type="text" maxlength="100" data-testid="notepad-title" placeholder="Untitled note">
+                  <button id="note-delete-button" class="note-delete-button" type="button" data-testid="note-delete-button">Delete note</button>
+                </div>
+                <label class="sr-only" for="notepad-body">Write your note</label>
+                <textarea id="notepad-body" class="notepad-body" data-testid="scratchpad-input" placeholder="Thoughts, necessities, lists, and everything you want to remember…"></textarea>
+                <footer class="notepad-footer">
+                  <span id="notepad-updated" data-testid="scratchpad-status" role="status" aria-live="polite">Ready when you are</span>
+                  <span><span id="note-word-count">0</span> words <span aria-hidden="true">·</span> <span id="note-line-count">0</span> lines</span>
+                </footer>
+              </div>
+            </article>
+            <article class="workspace-card necessities-panel" data-testid="future-module-slot-1">
+              <header class="necessities-heading">
+                <div>
+                  <p class="module-kicker">QUICK CAPTURE</p>
+                  <h3>Necessities &amp; reminders</h3>
+                  <p>Add it here, check it off, or stick it on your wall.</p>
+                </div>
+                <span class="necessities-icon" aria-hidden="true">✓</span>
+              </header>
+              <form id="necessity-form" class="necessity-form">
+                <label class="sr-only" for="necessity-input">New necessity or reminder</label>
+                <input id="necessity-input" type="text" maxlength="240" required data-testid="necessity-input" placeholder="What do you need to remember?">
+                <button class="primary-button necessity-add-button" type="submit" data-testid="necessity-add-button">Add</button>
+              </form>
+              <div class="necessity-list-shell" data-testid="future-module-slot-2">
+                <ul id="necessities-list" class="necessities-list" aria-label="Necessities and reminders" data-testid="necessities-list"></ul>
+                <p id="necessities-empty" class="necessities-empty">Your list is clear. Add a reminder above.</p>
+              </div>
+            </article>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <dialog id="auth-dialog" class="app-dialog auth-dialog" aria-label="Sign in to my-VibeBoard">
+      <div id="auth-dialog-content"></div>
+    </dialog>
+
+    <dialog id="profile-dialog" class="app-dialog profile-dialog" aria-labelledby="profile-dialog-title">
+      <form id="profile-form" class="dialog-form">
+        <div class="dialog-heading">
+          <div>
+            <p class="dialog-eyebrow">ONE-TIME PROFILE</p>
+            <h2 id="profile-dialog-title">Tell us your Name &amp; Birthday</h2>
+          </div>
+        </div>
+        <label class="auth-field">
+          <span>Full Name</span>
+          <input id="profile-name" name="name" type="text" autocomplete="name" required data-testid="profile-name">
+        </label>
+        <label class="auth-field">
+          <span>Birthday</span>
+          <input id="profile-birthday" name="birthday" type="date" autocomplete="bday" required data-testid="profile-birthday">
+        </label>
+        <p id="profile-error" class="auth-error" role="alert"></p>
+        <div class="dialog-actions">
+          <button class="primary-button" type="submit" data-testid="profile-save">Save Profile</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="guest-import-dialog" class="app-dialog guest-import-dialog" aria-labelledby="guest-import-title">
+      <div class="dialog-form">
+        <div class="dialog-heading">
+          <div>
+            <p class="dialog-eyebrow">KEEP YOUR WORK</p>
+            <h2 id="guest-import-title">Import your local guest board?</h2>
+          </div>
+        </div>
+        <p class="confirm-message">Copy your guest boards, local images, notepad pages, and necessities into this account.</p>
+        <div class="dialog-actions">
+          <button id="skip-guest-import" class="secondary-button" type="button" data-testid="skip-guest-import">Not now</button>
+          <button id="import-guest-button" class="primary-button" type="button" data-testid="import-guest-button">Import to my account</button>
+        </div>
+      </div>
+    </dialog>
+
+    <dialog id="card-dialog" class="app-dialog" aria-labelledby="card-dialog-title">
+      <form id="card-form" class="dialog-form">
+        <div class="dialog-heading">
+          <div>
+            <p class="dialog-eyebrow">MAKE IT YOURS</p>
+            <h2 id="card-dialog-title">Edit magnet</h2>
+          </div>
+          <button class="dialog-close" type="button" data-testid="card-dialog-close" aria-label="Close dialog">×</button>
+        </div>
+        <div id="card-form-fields" class="form-fields"></div>
+        <p id="goal-plan-summary" class="goal-plan-summary" hidden></p>
+        <p id="card-form-error" class="form-error" role="alert"></p>
+        <div class="dialog-actions">
+          <button class="secondary-button" type="button" data-testid="card-cancel-button">Cancel</button>
+          <button class="primary-button" type="submit" data-testid="card-save-button">Save magnet</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="board-dialog" class="app-dialog" aria-labelledby="board-dialog-title">
+      <form id="board-form" class="dialog-form">
+        <div class="dialog-heading">
+          <div>
+            <p class="dialog-eyebrow">A FRESH PAGE</p>
+            <h2 id="board-dialog-title">New board</h2>
+          </div>
+          <button class="dialog-close" type="button" data-testid="board-dialog-close" aria-label="Close dialog">×</button>
+        </div>
+        <div class="form-fields">
+          <label class="field-label" for="board-name-input">Board name</label>
+          <input id="board-name-input" name="name" type="text" maxlength="60" required data-testid="board-name-input" placeholder="Give this board a name">
+        </div>
+        <p id="board-form-error" class="form-error" role="alert"></p>
+        <div class="dialog-actions">
+          <button class="secondary-button" type="button" data-testid="board-cancel-button">Cancel</button>
+          <button class="primary-button" type="submit" data-testid="board-save-button">Save board</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="confirm-dialog" class="app-dialog confirm-dialog" aria-labelledby="confirm-title">
+      <div class="dialog-form">
+        <div class="dialog-heading">
+          <div>
+            <p class="dialog-eyebrow">ONE LAST CHECK</p>
+            <h2 id="confirm-title">Delete this board?</h2>
+          </div>
+          <button class="dialog-close" type="button" data-testid="confirm-dialog-close" aria-label="Close dialog">×</button>
+        </div>
+        <p id="confirm-message" class="confirm-message"></p>
+        <div class="dialog-actions">
+          <button class="secondary-button" type="button" data-testid="confirm-cancel-button">Keep board</button>
+          <button id="confirm-delete-button" class="primary-button destructive-button" type="button" data-testid="confirm-delete-button">Delete board</button>
+        </div>
+      </div>
+    </dialog>
+  </body>
+</html>

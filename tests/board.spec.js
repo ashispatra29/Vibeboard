@@ -1,0 +1,95 @@
+import { expect, test } from "@playwright/test";
+
+const baseURL = process.env.VIBEBOARD_URL || "http://127.0.0.1:4173";
+
+test("local onboarding, goal editing, theme, anchor, drag, and reload persistence", async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 900 });
+  await page.goto(baseURL);
+
+  await expect(page.getByTestId("auth-tab-sign-in")).toBeVisible();
+  await page.getByTestId("auth-tab-create").click();
+  await expect(page.getByTestId("auth-full-name")).toBeVisible();
+  await expect(page.getByTestId("auth-birthday")).toBeVisible();
+  await page.getByTestId("auth-tab-sign-in").click();
+  await page.getByTestId("continue-local").click();
+
+  await expect(page.locator("#auth-gate")).toBeHidden();
+  await expect(page).toHaveTitle("my-VibeBoard — Vision 2027");
+  await expect(page.locator(".board-card")).toHaveCount(4);
+  const seedGoal = await page.evaluate(() => {
+    const boards = JSON.parse(localStorage.getItem("my_vibeboard_guest_boards"));
+    return boards[0].cards.find((card) => card.type === "goal");
+  });
+  expect(seedGoal.currency).toBe("INR");
+
+  const goal = page.locator('.board-card[data-card-type="goal"]').first();
+  await goal.locator('[data-goal-amount-field="currentAmount"]').click();
+  const savedInput = goal.locator('input[data-goal-amount-field="currentAmount"]');
+  await savedInput.fill("777");
+  await savedInput.press("Enter");
+  await expect(goal.locator('[data-goal-amount-field="currentAmount"]')).toHaveText("₹777");
+  await goal.locator('[data-goal-amount-field="targetAmount"]').click();
+  const targetInput = goal.locator('input[data-goal-amount-field="targetAmount"]');
+  await targetInput.fill("2000");
+  await targetInput.press("Enter");
+  await expect(goal.locator("[data-progress-percent]")).toHaveText("39%");
+
+  await page.getByTestId("workspace-scroll-link").click();
+  await expect(page).toHaveURL(/#my-VibeBoard$/);
+  await page.getByTestId("back-to-wall-link").click();
+
+  await page.getByTestId("sound-toggle").click();
+  await page.getByTestId("add-card-button").click();
+  await page.getByTestId("add-note-card").click();
+  await page.getByTestId("card-text-input").fill("E2E persistence magnet");
+  await page.getByTestId("card-save-button").click();
+
+  const magnet = page.locator('.board-card[data-card-type="note"]').filter({
+    hasText: "E2E persistence magnet",
+  });
+  await expect(magnet).toBeVisible();
+  await magnet.scrollIntoViewIfNeeded();
+  const startingPosition = await magnet.evaluate((element) => ({
+    x: Number.parseFloat(element.style.left),
+    y: Number.parseFloat(element.style.top),
+  }));
+  const bounds = await magnet.boundingBox();
+  if (!bounds) throw new Error("The new magnet has no visible bounds.");
+
+  await page.mouse.move(bounds.x + 55, bounds.y + 22);
+  await page.mouse.down();
+  await page.mouse.move(bounds.x + 112, bounds.y + 79, { steps: 5 });
+  await page.mouse.up();
+  await expect.poll(() =>
+    magnet.evaluate((element) => Number.parseFloat(element.style.left)),
+  ).not.toBe(startingPosition.x);
+  const movedPosition = await magnet.evaluate((element) => ({
+    x: Number.parseFloat(element.style.left),
+    y: Number.parseFloat(element.style.top),
+  }));
+
+  await page.getByTestId("theme-toggle").click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+  await page.reload();
+
+  await expect(page.locator("#auth-gate")).toBeHidden();
+  await expect(page).toHaveTitle("my-VibeBoard — Vision 2027");
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+  await expect(page.locator(".board-card")).toHaveCount(5);
+  await expect(page.getByTestId("sound-toggle")).toHaveAttribute("aria-pressed", "false");
+  const restoredGoal = page.locator('.board-card[data-card-type="goal"]').first();
+  await expect(restoredGoal.locator('[data-goal-amount-field="currentAmount"]')).toHaveText("₹777");
+  await expect(restoredGoal.locator('[data-goal-amount-field="targetAmount"]')).toHaveText("₹2,000");
+  const restoredMagnet = page.locator('.board-card[data-card-type="note"]').filter({
+    hasText: "E2E persistence magnet",
+  });
+  await expect(restoredMagnet).toBeVisible();
+  await expect.poll(() =>
+    restoredMagnet.evaluate((element) => Number.parseFloat(element.style.left)),
+  ).toBe(movedPosition.x);
+  await expect.poll(() =>
+    restoredMagnet.evaluate((element) => Number.parseFloat(element.style.top)),
+  ).toBe(movedPosition.y);
+  await page.getByTestId("signout-button").click();
+  await expect(page.locator("#auth-gate")).toBeVisible();
+});
