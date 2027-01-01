@@ -14,10 +14,24 @@ jobs:
     name: Playwright E2E
     runs-on: ubuntu-latest
     steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-        with:
-          ref: main
+      - name: Download repository archive
+        env:
+          REPOSITORY: ashispatra29/Vibeboard
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            curl --fail --location \
+              "https://codeload.github.com/$REPOSITORY/tar.gz/refs/pull/${PR_NUMBER}/head" \
+              --output vibeboard.tar.gz
+          else
+            curl --fail --location \
+              "https://codeload.github.com/$REPOSITORY/tar.gz/refs/heads/main" \
+              --output vibeboard.tar.gz
+          fi
+          tar -xzf vibeboard.tar.gz
+          archive_dir=$(tar -tzf vibeboard.tar.gz | head -1 | cut -d/ -f1)
+          cp -a "$archive_dir"/. .
+          rm -rf "$archive_dir" vibeboard.tar.gz
 
       - name: Set up Node
         uses: actions/setup-node@v4
