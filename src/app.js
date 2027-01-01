@@ -426,6 +426,8 @@ function renderMentors() {
       image.alt = `Portrait of ${polaroid.author}`;
       image.loading = "lazy";
       image.decoding = "async";
+      image.width = 360;
+      image.height = 280;
       image.addEventListener("error", () => {
         image.remove();
         portrait.replaceChildren(makeMentorMonogram(polaroid.author));
@@ -435,7 +437,14 @@ function renderMentors() {
             if (!resolved) return;
             polaroid.photoUrl = resolved;
             persistMentors();
-            renderMentors();
+            const replacement = document.createElement("img");
+            replacement.src = resolved;
+            replacement.alt = `Portrait of ${polaroid.author}`;
+            replacement.loading = "lazy";
+            replacement.decoding = "async";
+            replacement.width = 360;
+            replacement.height = 280;
+            portrait.replaceChildren(replacement);
           });
         }
       }, { once: true });
@@ -479,17 +488,42 @@ function monogramLetters(author) {
 }
 
 async function compressMentorPortrait(file) {
-  const bitmap = await createImageBitmap(file);
-  const side = Math.min(bitmap.width, bitmap.height);
-  const sx = (bitmap.width - side) / 2;
-  const sy = (bitmap.height - side) / 2;
+  let bitmap;
+  let sourceWidth;
+  let sourceHeight;
+  try {
+    bitmap = await createImageBitmap(file);
+    sourceWidth = bitmap.width;
+    sourceHeight = bitmap.height;
+  } catch {
+    bitmap = await new Promise((resolve, reject) => {
+      const image = new Image();
+      const objectUrl = URL.createObjectURL(file);
+      image.onload = () => resolve({ image, objectUrl });
+      image.onerror = () => {
+        URL.revokeObjectURL(objectUrl);
+        reject(new Error("Unable to read portrait image."));
+      };
+      image.src = objectUrl;
+    });
+    sourceWidth = bitmap.image.naturalWidth;
+    sourceHeight = bitmap.image.naturalHeight;
+  }
+  const side = Math.min(sourceWidth, sourceHeight);
+  const sx = (sourceWidth - side) / 2;
+  const sy = (sourceHeight - side) / 2;
   const canvas = document.createElement("canvas");
   canvas.width = 480;
   canvas.height = 480;
   const context = canvas.getContext("2d");
   context.fillStyle = "#ffffff";
   context.fillRect(0, 0, 480, 480);
-  context.drawImage(bitmap, sx, sy, side, side, 0, 0, 480, 480);
+  if (bitmap.image) {
+    context.drawImage(bitmap.image, sx, sy, side, side, 0, 0, 480, 480);
+    URL.revokeObjectURL(bitmap.objectUrl);
+  } else {
+    context.drawImage(bitmap, sx, sy, side, side, 0, 0, 480, 480);
+  }
   for (const quality of [0.88, 0.82, 0.76]) {
     const dataUrl = canvas.toDataURL("image/jpeg", quality);
     if (dataUrl.length < 250000) return dataUrl;
@@ -571,11 +605,6 @@ async function saveMentorForm(event) {
     let photoData = "";
     if (file) photoData = await compressMentorPortrait(file);
     let resolvedPhotoUrl = photoUrl;
-    if (!photoData && !resolvedPhotoUrl) {
-      saveButton.textContent = "Finding best photo...";
-      saveButton.disabled = true;
-      resolvedPhotoUrl = await resolveHighResMentorPhoto(author);
-    }
     const isEditing = Boolean(editingMentorId);
     if (editingMentorId) {
       const mentor = mentorPolaroids.find((item) => item.id === editingMentorId);

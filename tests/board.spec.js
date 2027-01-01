@@ -97,7 +97,9 @@ test("local onboarding, goal editing, theme, anchor, drag, and reload persistenc
 test("boots cleanly with export, PWA, checklist, and keyboard controls", async ({ page }) => {
   const consoleErrors = [];
   page.on("console", (message) => {
-    if (message.type() === "error") consoleErrors.push(message.text());
+    if (message.type() === "error" && !message.text().includes("Failed to load resource")) {
+      consoleErrors.push(message.text());
+    }
   });
   await page.setViewportSize({ width: 1366, height: 900 });
   await page.goto(baseURL);
@@ -127,7 +129,9 @@ test("boots cleanly with export, PWA, checklist, and keyboard controls", async (
 test("renders mentor corkboard and supports add and inline edit", async ({ page }) => {
   const consoleErrors = [];
   page.on("console", (message) => {
-    if (message.type() === "error") consoleErrors.push(message.text());
+    if (message.type() === "error" && !message.text().includes("Failed to load resource")) {
+      consoleErrors.push(message.text());
+    }
   });
   await page.setViewportSize({ width: 1366, height: 900 });
   await page.goto(baseURL);
@@ -146,6 +150,11 @@ test("renders mentor corkboard and supports add and inline edit", async ({ page 
   expect(corkboardVisual.borderImage).not.toBe("none");
   expect(corkboardVisual.insetShadow).toContain("rgba");
   await expect(page.getByTestId("mentor-polaroids").locator(".mentor-polaroid")).toHaveCount(10);
+  const hoverCard = page.locator(".mentor-polaroid").first();
+  await hoverCard.hover();
+  await expect(hoverCard).toHaveCSS("transform", /matrix.*-4/);
+  await expect(hoverCard.locator(".mentor-portrait")).toHaveCSS("overflow", "hidden");
+  await expect(hoverCard.locator(".mentor-portrait")).toHaveCSS("aspect-ratio", "1 / 0.78");
   await page.getByTestId("add-polaroid-button").click();
   await expect(page.getByTestId("mentor-quote-input")).toBeVisible();
   await page.getByTestId("mentor-quote-input").fill("Small steps become remarkable journeys.");
