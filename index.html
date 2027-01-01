@@ -19,7 +19,7 @@
     </script>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Courgette&family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&family=Satisfy&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="./src/styles.css">
     <script type="module" src="./src/app.js"></script>
   </head>
@@ -200,6 +200,16 @@
               </div>
             </article>
           </div>
+          <section id="mentor-corkboard" class="mentor-corkboard" aria-labelledby="mentor-corkboard-title" data-testid="mentor-corkboard">
+            <header class="mentor-corkboard-header">
+              <div>
+                <p class="mentor-kicker">WORDS THAT STAY WITH YOU</p>
+                <h2 id="mentor-corkboard-title">Wall of Mentors</h2>
+              </div>
+              <button id="add-polaroid-button" class="add-polaroid-button" type="button" data-testid="add-polaroid-button">+ Add Polaroid</button>
+            </header>
+            <div id="mentor-polaroids" class="mentor-polaroids" data-testid="mentor-polaroids"></div>
+          </section>
         </div>
       </section>
     </main>
@@ -245,6 +255,41 @@
           <button id="import-guest-button" class="primary-button" type="button" data-testid="import-guest-button">Import to my account</button>
         </div>
       </div>
+    </dialog>
+
+    <dialog id="mentor-dialog" class="app-dialog mentor-dialog" aria-labelledby="mentor-dialog-title">
+      <form id="mentor-form" class="dialog-form">
+        <div class="dialog-heading">
+          <div>
+            <p class="dialog-eyebrow">WALL OF MENTORS</p>
+            <h2 id="mentor-dialog-title">Add Polaroid</h2>
+          </div>
+          <button class="dialog-close" type="button" data-mentor-close aria-label="Close mentor dialog">×</button>
+        </div>
+        <div class="form-fields">
+          <div class="form-field">
+            <label class="field-label" for="mentor-quote-input">Quote / Motivation</label>
+            <textarea id="mentor-quote-input" name="quote" required data-testid="mentor-quote-input" placeholder="Write a quote that stays with you"></textarea>
+          </div>
+          <div class="form-field">
+            <label class="field-label" for="mentor-author-input">Who said it</label>
+            <input id="mentor-author-input" name="author" type="text" required data-testid="mentor-author-input" placeholder="Author name">
+          </div>
+          <div class="form-field">
+            <label class="field-label" for="mentor-photo-url-input">Portrait photo URL</label>
+            <input id="mentor-photo-url-input" name="photoUrl" type="url" data-testid="mentor-photo-url-input" placeholder="https://…">
+          </div>
+          <div class="form-field">
+            <label class="field-label" for="mentor-photo-file-input">Or upload a local portrait</label>
+            <input id="mentor-photo-file-input" name="photoFile" type="file" accept="image/*" data-testid="mentor-photo-file-input">
+          </div>
+        </div>
+        <p id="mentor-form-error" class="form-error" role="alert"></p>
+        <div class="dialog-actions">
+          <button class="secondary-button" type="button" data-mentor-close data-testid="mentor-cancel-button">Cancel</button>
+          <button class="primary-button" type="submit" data-testid="mentor-save-button">Save Polaroid</button>
+        </div>
+      </form>
     </dialog>
 
     <dialog id="card-dialog" class="app-dialog" aria-labelledby="card-dialog-title">

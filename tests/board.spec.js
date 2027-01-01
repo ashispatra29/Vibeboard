@@ -123,3 +123,33 @@ test("boots cleanly with export, PWA, checklist, and keyboard controls", async (
 
   expect(consoleErrors).toEqual([]);
 });
+
+test("renders mentor corkboard and supports add and inline edit", async ({ page }) => {
+  const consoleErrors = [];
+  page.on("console", (message) => {
+    if (message.type() === "error") consoleErrors.push(message.text());
+  });
+  await page.setViewportSize({ width: 1366, height: 900 });
+  await page.goto(baseURL);
+  await page.getByTestId("continue-local").click();
+
+  await expect(page.getByTestId("mentor-corkboard")).toBeVisible();
+  await expect(page.getByTestId("mentor-polaroids").locator(".mentor-polaroid")).toHaveCount(10);
+  await page.getByTestId("add-polaroid-button").click();
+  await expect(page.getByTestId("mentor-quote-input")).toBeVisible();
+  await page.getByTestId("mentor-quote-input").fill("Small steps become remarkable journeys.");
+  await page.getByTestId("mentor-author-input").fill("Test Mentor");
+  await page.getByTestId("mentor-save-button").click();
+  await expect(page.getByTestId("mentor-polaroids").locator(".mentor-polaroid")).toHaveCount(11);
+
+  const mentorCard = page.locator(".mentor-polaroid").filter({
+    has: page.getByRole("button", { name: "Edit Test Mentor" }),
+  });
+  await mentorCard.locator(".mentor-author").click();
+  const authorInput = mentorCard.locator(".mentor-inline-author-input");
+  await authorInput.fill("Updated Mentor");
+  await authorInput.press("Enter");
+  await expect(page.locator(".mentor-polaroid").filter({ hasText: "Updated Mentor" }).locator(".mentor-author")).toHaveText("— Updated Mentor");
+
+  expect(consoleErrors).toEqual([]);
+});

@@ -28,6 +28,7 @@ export function createLocalStorageKeys(namespace = "my_vibeboard_guest") {
     notepad: `${prefix}_notepad`,
     necessities: `${prefix}_necessities`,
     wallHeight: `${prefix}_wall_height`,
+    mentors: `${prefix}_mentors`,
   };
 }
 
@@ -38,6 +39,7 @@ export const SCRATCHPAD_STORAGE_KEY = GUEST_STORAGE_KEYS.scratchpad;
 export const NOTEPAD_STORAGE_KEY = GUEST_STORAGE_KEYS.notepad;
 export const NECESSITIES_STORAGE_KEY = GUEST_STORAGE_KEYS.necessities;
 export const WALL_HEIGHT_STORAGE_KEY = GUEST_STORAGE_KEYS.wallHeight;
+export const MENTORS_STORAGE_KEY = GUEST_STORAGE_KEYS.mentors;
 export const SESSION_STORAGE_KEY = "my_vibeboard_session";
 
 function assertBoardCollection(value) {
@@ -159,6 +161,19 @@ function createLocalAdapter(storage, namespace) {
     async saveWorkstationNotes(notes) {
       saveWorkstationNotes(notes);
     },
+    async getMentorPolaroids() {
+      const raw = storage.getItem(keys.mentors);
+      if (!raw) return null;
+      try {
+        const value = JSON.parse(raw);
+        return Array.isArray(value) ? value : null;
+      } catch {
+        return null;
+      }
+    },
+    async saveMentorPolaroids(polaroids) {
+      storage.setItem(keys.mentors, JSON.stringify(polaroids));
+    },
     subscribeBoards(onChange, onError = console.error) {
       if (typeof window === "undefined") return () => {};
       let active = true;
@@ -237,6 +252,7 @@ function createFirestoreAdapter({ database, userId, firestoreModule, storage, na
   const localAdapter = createLocalAdapter(storage, namespace);
   const profileDocument = doc(database, "users", userId, "profile", "info");
   const notesDocument = doc(database, "users", userId, "workstation", "notes");
+  const userDocument = doc(database, "users", userId);
   const orderBoards = (boards) =>
     boards.sort((first, second) =>
       String(second.updatedAt || "").localeCompare(String(first.updatedAt || "")),
@@ -291,6 +307,19 @@ function createFirestoreAdapter({ database, userId, firestoreModule, storage, na
         pages: notes.pages,
         necessities: notes.necessities,
         updatedAt: new Date().toISOString(),
+      }, { merge: true });
+    },
+    async getMentorPolaroids() {
+      const snapshot = await getDoc(userDocument);
+      if (!snapshot.exists()) return null;
+      const data = snapshot.data();
+      return Array.isArray(data.mentorPolaroids) ? data.mentorPolaroids : null;
+    },
+    async saveMentorPolaroids(polaroids) {
+      await localAdapter.saveMentorPolaroids(polaroids);
+      await setDoc(userDocument, {
+        mentorPolaroids: polaroids,
+        mentorPolaroidsUpdatedAt: new Date().toISOString(),
       }, { merge: true });
     },
     subscribeBoards(onChange, onError = console.error) {

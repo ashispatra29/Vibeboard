@@ -85,6 +85,17 @@ const elements = {
   confirmDeleteButton: document.querySelector("#confirm-delete-button"),
   exportButton: document.querySelector("#export-button"),
   exportMenu: document.querySelector("#export-menu"),
+  mentorCorkboard: document.querySelector("#mentor-corkboard"),
+  mentorPolaroids: document.querySelector("#mentor-polaroids"),
+  addPolaroidButton: document.querySelector("#add-polaroid-button"),
+  mentorDialog: document.querySelector("#mentor-dialog"),
+  mentorForm: document.querySelector("#mentor-form"),
+  mentorDialogTitle: document.querySelector("#mentor-dialog-title"),
+  mentorQuoteInput: document.querySelector("#mentor-quote-input"),
+  mentorAuthorInput: document.querySelector("#mentor-author-input"),
+  mentorPhotoUrlInput: document.querySelector("#mentor-photo-url-input"),
+  mentorPhotoFileInput: document.querySelector("#mentor-photo-file-input"),
+  mentorFormError: document.querySelector("#mentor-form-error"),
 };
 
 let boards = [];
@@ -120,6 +131,8 @@ let countdownTimer = null;
 let selectedCardId = null;
 const undoHistory = [];
 const redoHistory = [];
+let mentorPolaroids = [];
+let editingMentorId = null;
 
 function makeId(prefix) {
   if (globalThis.crypto && typeof globalThis.crypto.randomUUID === "function") {
@@ -133,6 +146,278 @@ function makeNotePage() {
   return { id: makeId("note"), title: "", body: "", createdAt: now, updatedAt: now };
 }
 
+function makeSeedMentors() {
+  const seeds = [
+    ["Michael Phelps", "You don't lose on race day, you lose on the mornings you don't show up. Keep showing up even on the boring days", "michael-phelps"],
+    ["Emmanuel Macron", "You don't have to get it right the first time or even the eighth. Keep trying most people never make it to the ninth", "emmanuel-macron"],
+    ["Sunita Williams", "Even after walking in space nine times she still feels insecure. Stop waiting for self-doubt to disappear do it anyway", "sunita-williams"],
+    ["Chris Williamson", "Confidence doesn't come before you start it comes with practice. Stop waiting to feel ready just get started", "chris-williamson"],
+    ["Andrew Huberman", "Your life won't change until you start taking it seriously. Your sleep, habits and time deserve your attention", "andrew-huberman"],
+    ["Smriti Mandhana", "One bad day doesn't define you what you do next does. Learn from it, let it go and show up again", "smriti-mandhana"],
+    ["Robert Greene", "You don't have to be the most impressive person in the room. Be the most curious one", "robert-greene"],
+    ["Simon Sinek", "The walls you build to protect yourself can also keep good people away. Let people in some risks are worth taking", "simon-sinek"],
+    ["Adam Grant", "How you treat people who have nothing to offer you says a lot about you. Be kind even when nobody is watching", "adam-grant"],
+    ["Scott Galloway", "More will never feel like enough if you keep moving the finish line. Be grateful for what you have while working for what you want", "scott-galloway"],
+  ];
+  return seeds.map(([author, quote, slug], index) => ({
+    id: makeId("mentor"),
+    author,
+    quote,
+    photoUrl: "",
+    assetPath: `./assets/quotes/${slug}.jpg`,
+    photoData: "",
+    tilt: [-2, 1.5, -1, 2, -1.5, 1, -2, 1.5, -1, 2][index],
+  }));
+}
+
+function monogram(author) {
+  return (author || "Mentor")
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((word) => word.charAt(0).toUpperCase())
+    .join("");
+}
+
+async function persistMentors() {
+  try {
+    if (storage?.backend === "firestore") {
+      await storage.saveMentorPolaroids(mentorPolaroids);
+    } else {
+      localStorage.setItem(storageKeys.mentors, JSON.stringify(mentorPolaroids));
+    }
+  } catch (error) {
+    announce(`Couldn't save mentors: ${error.message}`, true);
+  }
+}
+
+async function loadMentors() {
+  let saved = null;
+  try {
+    if (typeof storage?.getMentorPolaroids === "function") {
+      saved = await storage.getMentorPolaroids();
+    }
+  } catch (error) {
+    announce(`Couldn't load your mentors: ${error.message}`, true);
+  }
+  if (!Array.isArray(saved)) {
+    mentorPolaroids = makeSeedMentors();
+    await persistMentors();
+  } else {
+    mentorPolaroids = saved;
+  }
+  renderMentors();
+}
+
+function makeInlineMentorEditor(polaroid, field, element) {
+  if (element.dataset.editing === "true") return;
+  element.dataset.editing = "true";
+  const input = document.createElement(field === "quote" ? "textarea" : "input");
+  input.className = field === "quote" ? "mentor-inline-quote-input" : "mentor-inline-author-input";
+  input.value = polaroid[field];
+  input.dataset.testid = `mentor-${field}-edit-${polaroid.id}`;
+  element.replaceChildren();
+  element.append(input);
+  input.focus();
+  input.select?.();
+
+  let finished = false;
+  const finish = (commit) => {
+    if (finished) return;
+    finished = true;
+    if (commit) {
+      polaroid[field] = input.value.trim();
+      if (!polaroid[field]) polaroid[field] = field === "quote" ? "Keep showing up." : "Mentor";
+      persistMentors();
+    }
+    renderMentors();
+  };
+  input.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      finish(false);
+    } else if (event.key === "Enter" && field === "author") {
+      event.preventDefault();
+      finish(true);
+    }
+  });
+  input.addEventListener("blur", () => finish(true));
+}
+
+function renderMentors() {
+  elements.mentorPolaroids.replaceChildren();
+  for (const polaroid of mentorPolaroids) {
+    const card = document.createElement("article");
+    card.className = "mentor-polaroid";
+    card.dataset.mentorId = polaroid.id;
+    card.dataset.testid = `mentor-polaroid-${polaroid.id}`;
+    card.style.setProperty("--mentor-tilt", `${polaroid.tilt || 0}deg`);
+
+    const pin = document.createElement("span");
+    pin.className = "mentor-pushpin";
+    pin.setAttribute("aria-hidden", "true");
+    pin.textContent = "📌";
+
+    const controls = document.createElement("div");
+    controls.className = "mentor-controls";
+    const edit = document.createElement("button");
+    edit.type = "button";
+    edit.className = "mentor-control-button";
+    edit.dataset.testid = `mentor-edit-${polaroid.id}`;
+    edit.setAttribute("aria-label", `Edit ${polaroid.author}`);
+    edit.textContent = "✎";
+    edit.addEventListener("click", () => openMentorDialog(polaroid.id));
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "mentor-control-button mentor-delete";
+    remove.dataset.testid = `mentor-delete-${polaroid.id}`;
+    remove.setAttribute("aria-label", `Delete ${polaroid.author}`);
+    remove.textContent = "×";
+    remove.addEventListener("click", () => deleteMentor(polaroid.id));
+    controls.append(edit, remove);
+
+    const portrait = document.createElement("div");
+    portrait.className = "mentor-portrait";
+    const portraitSource = polaroid.photoData || polaroid.photoUrl || "";
+    if (portraitSource) {
+      const image = document.createElement("img");
+      image.src = portraitSource;
+      image.alt = `Portrait of ${polaroid.author}`;
+      image.loading = "lazy";
+      image.decoding = "async";
+      image.addEventListener("error", () => {
+        image.remove();
+        portrait.replaceChildren(makeMentorMonogram(polaroid.author));
+      }, { once: true });
+      portrait.append(image);
+    } else {
+      portrait.append(makeMentorMonogram(polaroid.author));
+    }
+
+    const quote = document.createElement("blockquote");
+    quote.className = "mentor-quote";
+    quote.dataset.testid = `mentor-quote-${polaroid.id}`;
+    quote.textContent = `“${polaroid.quote}”`;
+    quote.addEventListener("click", () => makeInlineMentorEditor(polaroid, "quote", quote));
+
+    const author = document.createElement("p");
+    author.className = "mentor-author";
+    author.dataset.testid = `mentor-author-${polaroid.id}`;
+    author.textContent = `— ${polaroid.author}`;
+    author.addEventListener("click", () => makeInlineMentorEditor(polaroid, "author", author));
+
+    card.append(pin, controls, portrait, quote, author);
+    elements.mentorPolaroids.append(card);
+  }
+}
+
+function makeMentorMonogram(author) {
+  const monogram = document.createElement("div");
+  monogram.className = "mentor-monogram";
+  monogram.textContent = monogramLetters(author);
+  monogram.setAttribute("aria-label", `${author} portrait`);
+  return monogram;
+}
+
+function monogramLetters(author) {
+  return (author || "Mentor")
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((word) => word.charAt(0).toUpperCase())
+    .join("");
+}
+
+async function compressMentorPortrait(file) {
+  const bitmap = await createImageBitmap(file);
+  const side = Math.min(bitmap.width, bitmap.height);
+  const sx = (bitmap.width - side) / 2;
+  const sy = (bitmap.height - side) / 2;
+  const canvas = document.createElement("canvas");
+  canvas.width = 240;
+  canvas.height = 240;
+  const context = canvas.getContext("2d");
+  context.fillStyle = "#ffffff";
+  context.fillRect(0, 0, 240, 240);
+  context.drawImage(bitmap, sx, sy, side, side, 0, 0, 240, 240);
+  for (const quality of [0.72, 0.62, 0.52]) {
+    const dataUrl = canvas.toDataURL("image/jpeg", quality);
+    if (dataUrl.length < 33000) return dataUrl;
+  }
+  return canvas.toDataURL("image/jpeg", 0.45);
+}
+
+function openMentorDialog(mentorId = null) {
+  editingMentorId = mentorId;
+  const mentor = mentorId ? mentorPolaroids.find((item) => item.id === mentorId) : null;
+  elements.mentorDialogTitle.textContent = mentor ? "Edit Polaroid" : "Add Polaroid";
+  elements.mentorQuoteInput.value = mentor?.quote || "";
+  elements.mentorAuthorInput.value = mentor?.author || "";
+  elements.mentorPhotoUrlInput.value = mentor?.photoData ? "" : mentor?.photoUrl || "";
+  elements.mentorPhotoFileInput.value = "";
+  elements.mentorFormError.textContent = "";
+  elements.mentorDialog.showModal();
+  elements.mentorQuoteInput.focus();
+}
+
+async function saveMentorForm(event) {
+  event.preventDefault();
+  elements.mentorFormError.textContent = "";
+  if (!elements.mentorForm.reportValidity()) return;
+  const quote = elements.mentorQuoteInput.value.trim();
+  const author = elements.mentorAuthorInput.value.trim();
+  const photoUrl = elements.mentorPhotoUrlInput.value.trim();
+  const file = elements.mentorPhotoFileInput.files?.[0];
+  if (!quote || !author) {
+    elements.mentorFormError.textContent = "Quote and author are required.";
+    return;
+  }
+  try {
+    let photoData = "";
+    if (file) photoData = await compressMentorPortrait(file);
+    const isEditing = Boolean(editingMentorId);
+    if (editingMentorId) {
+      const mentor = mentorPolaroids.find((item) => item.id === editingMentorId);
+      if (mentor) {
+        mentor.quote = quote;
+        mentor.author = author;
+        if (photoData) {
+          mentor.photoData = photoData;
+          mentor.photoUrl = "";
+        } else if (photoUrl) {
+          mentor.photoData = "";
+          mentor.photoUrl = photoUrl;
+        }
+      }
+    } else {
+      mentorPolaroids.push({
+        id: makeId("mentor"),
+        author,
+        quote,
+        photoUrl,
+        photoData,
+        tilt: [-2, 1.5, -1, 2, -1.5, 1, -2, 1.5, -1, 2][mentorPolaroids.length % 10],
+      });
+    }
+    await persistMentors();
+    renderMentors();
+    elements.mentorDialog.close();
+    editingMentorId = null;
+    announce(isEditing ? "Polaroid updated." : "Polaroid added.");
+  } catch (error) {
+    elements.mentorFormError.textContent = `Couldn't save the polaroid: ${error.message}`;
+  }
+}
+
+async function deleteMentor(mentorId) {
+  const mentor = mentorPolaroids.find((item) => item.id === mentorId);
+  if (!mentor) return;
+  if (!window.confirm(`Delete the Polaroid for ${mentor.author}?`)) return;
+  mentorPolaroids = mentorPolaroids.filter((item) => item.id !== mentorId);
+  await persistMentors();
+  renderMentors();
+  announce("Polaroid deleted.");
+}
 function activeNotePage() {
   return notePages.find((page) => page.id === activeNoteId) || notePages[0] || null;
 }
@@ -1417,6 +1702,7 @@ async function startWorkspace(nextStorage, namespace) {
   loadWallHeight();
   loadNecessities();
   loadNotepad();
+  await loadMentors();
   requestPersistentStorage();
 
   if (storage.backend === "firestore") {
@@ -1738,6 +2024,20 @@ function closeExportMenu() {
 }
 
 function bindEvents() {
+  elements.addPolaroidButton.addEventListener("click", () => openMentorDialog());
+  elements.mentorForm.addEventListener("submit", saveMentorForm);
+  for (const closeButton of elements.mentorDialog.querySelectorAll("[data-mentor-close]")) {
+    closeButton.addEventListener("click", () => {
+      editingMentorId = null;
+      elements.mentorDialog.close();
+    });
+  }
+  elements.mentorDialog.addEventListener("click", (event) => {
+    if (event.target === elements.mentorDialog) {
+      editingMentorId = null;
+      elements.mentorDialog.close();
+    }
+  });
   elements.exportButton.addEventListener("click", () => {
     const open = !elements.exportMenu.hidden;
     elements.exportMenu.hidden = open;
@@ -1757,7 +2057,7 @@ function bindEvents() {
     if (event.key === "Escape") {
       selectedCardId = null;
       elements.canvas.querySelectorAll(".board-card").forEach((card) => card.classList.remove("is-selected"));
-      for (const dialog of [elements.cardDialog, elements.boardDialog, elements.confirmDialog]) {
+      for (const dialog of [elements.cardDialog, elements.boardDialog, elements.confirmDialog, elements.mentorDialog]) {
         if (dialog.open) dialog.close();
       }
       closeExportMenu();
