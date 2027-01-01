@@ -95,12 +95,13 @@ export function createDefaultCard(type, index = 0) {
       ...card,
       title: "Something to look forward to",
       targetDate: "2027-01-01T00:00:00.000Z",
+      checklist: [],
     };
   }
   if (type === "image") {
-    return { ...card, src: SAMPLE_IMAGE, alt: "A peaceful mountain landscape", caption: "Keep the vision close." };
+    return { ...card, src: SAMPLE_IMAGE, alt: "A peaceful mountain landscape", caption: "Keep the vision close.", checklist: [] };
   }
-  return { ...card, text: "A small reminder for your future self.", color: "#fff2a8" };
+  return { ...card, text: "A small reminder for your future self.", color: "#fff2a8", checklist: [] };
 }
 
 function makeElement(tag, className, text) {
@@ -263,6 +264,64 @@ function createGoalAmountButton(card, field, amount, actions) {
   return button;
 }
 
+function renderCardChecklist(card, actions) {
+  const checklist = Array.isArray(card.checklist) ? card.checklist : [];
+  const wrapper = makeElement("div", "card-checklist");
+  const completed = checklist.filter((item) => item.checked).length;
+  const progress = makeElement("div", "card-checklist-progress");
+  const counter = makeElement("span", "card-checklist-count", `${completed}/${checklist.length}`);
+  const bar = makeElement("div", "card-checklist-bar");
+  const fill = makeElement("span", "card-checklist-fill");
+  const percentage = checklist.length ? (completed / checklist.length) * 100 : 0;
+  fill.style.width = `${percentage}%`;
+  bar.append(fill);
+  progress.append(counter, bar);
+  if (checklist.length && completed === checklist.length) {
+    progress.append(makeElement("span", "achieved-badge", "Achieved"));
+  }
+
+  const list = makeElement("ul", "card-checklist-list");
+  for (const item of checklist) {
+    const row = makeElement("li", "card-checklist-item");
+    const label = makeElement("label", "card-checklist-label");
+    const checkbox = makeElement("input", "card-checklist-checkbox");
+    checkbox.type = "checkbox";
+    checkbox.checked = Boolean(item.checked);
+    checkbox.dataset.testid = `card-checklist-toggle-${card.id}-${item.id}`;
+    checkbox.addEventListener("change", () =>
+      actions.onChecklistToggle(card.id, item.id, checkbox.checked),
+    );
+    const text = makeElement("span", item.checked ? "card-checklist-text is-checked" : "card-checklist-text", item.text);
+    label.append(checkbox, text);
+    const remove = makeElement("button", "card-checklist-remove", "×");
+    remove.type = "button";
+    remove.dataset.testid = `card-checklist-delete-${card.id}-${item.id}`;
+    remove.setAttribute("aria-label", `Delete ${item.text}`);
+    remove.addEventListener("click", () => actions.onChecklistDelete(card.id, item.id));
+    row.append(label, remove);
+    list.append(row);
+  }
+  wrapper.append(progress, list);
+  if (actions.onChecklistAdd) {
+    const form = makeElement("form", "card-checklist-add");
+    const input = makeElement("input", "card-checklist-input");
+    input.type = "text";
+    input.placeholder = "Add checklist item";
+    input.dataset.testid = `card-checklist-add-input-${card.id}`;
+    const submit = makeElement("button", "card-checklist-add-button", "+");
+    submit.type = "submit";
+    submit.dataset.testid = `card-checklist-add-button-${card.id}`;
+    form.append(input, submit);
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      const text = input.value.trim();
+      if (text) actions.onChecklistAdd(card.id, text);
+    });
+    wrapper.append(form);
+  }
+  return wrapper;
+}
+
 function renderCountdown(card) {
   const body = makeElement("div", "card-body countdown-body");
   body.append(makeElement("h3", "card-title", card.title));
@@ -293,7 +352,9 @@ function renderImage(card, actions) {
     }
   };
   image.addEventListener("error", showFallback, { once: true });
-  if (card.mediaId && actions.resolveImageUrl) {
+  if (card.imageData) {
+    image.src = card.imageData;
+  } else if (card.mediaId && actions.resolveImageUrl) {
     actions.resolveImageUrl(card.mediaId)
       .then((url) => {
         if (!image.isConnected) return;
@@ -348,6 +409,9 @@ export function createCardElement(card, actions) {
   else if (card.type === "countdown") cardElement.append(renderCountdown(card));
   else if (card.type === "image") cardElement.append(renderImage(card, actions));
   else cardElement.append(renderNote(card));
+  if (card.type !== "goal" && (Array.isArray(card.checklist) || actions.onChecklistAdd)) {
+    cardElement.append(renderCardChecklist(card, actions));
+  }
 
   const resizeHandle = makeElement("span", "resize-handle");
   resizeHandle.dataset.resizeHandle = "";

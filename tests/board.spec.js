@@ -93,3 +93,33 @@ test("local onboarding, goal editing, theme, anchor, drag, and reload persistenc
   await page.getByTestId("signout-button").click();
   await expect(page.locator("#auth-gate")).toBeVisible();
 });
+
+test("boots cleanly with export, PWA, checklist, and keyboard controls", async ({ page }) => {
+  const consoleErrors = [];
+  page.on("console", (message) => {
+    if (message.type() === "error") consoleErrors.push(message.text());
+  });
+  await page.setViewportSize({ width: 1366, height: 900 });
+  await page.goto(baseURL);
+  await page.getByTestId("continue-local").click();
+
+  await expect(page.getByTestId("export-button")).toBeVisible();
+  await page.getByTestId("export-button").click();
+  await expect(page.getByTestId("export-json")).toBeVisible();
+  await expect(page.getByTestId("export-png")).toBeVisible();
+  await expect(page.getByTestId("grid-snap-toggle")).toBeVisible();
+  await expect(page.getByTestId("theme-toggle")).toBeVisible();
+  await expect(page.getByTestId("sound-toggle")).toBeVisible();
+
+  const note = page.locator('.board-card[data-card-type="note"]').first();
+  await note.locator(".card-checklist-input").fill("New milestone");
+  await note.locator(".card-checklist-add-button").click();
+  await expect(note.locator(".card-checklist-text").filter({ hasText: "New milestone" })).toBeVisible();
+
+  await page.keyboard.press("Control+z");
+  await expect(note.locator(".card-checklist-text").filter({ hasText: "New milestone" })).toHaveCount(0);
+  await page.keyboard.press("Control+y");
+  await expect(note.locator(".card-checklist-text").filter({ hasText: "New milestone" })).toBeVisible();
+
+  expect(consoleErrors).toEqual([]);
+});

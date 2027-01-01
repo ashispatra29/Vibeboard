@@ -88,6 +88,10 @@ export function mountCanvas({
   onEditCard,
   onDeleteCard,
   onImageDrop = async () => {},
+  onBeforeBoardChange = () => {},
+  onSelectCard = () => {},
+  onChecklistAdd = () => {},
+  onChecklistDelete = () => {},
 }) {
   let interaction = null;
 
@@ -121,12 +125,15 @@ export function mountCanvas({
         const card = board.cards.find((entry) => entry.id === cardId);
         const item = card && Array.isArray(card.checklist) && card.checklist.find((entry) => entry.id === itemId);
         if (!item) return;
+        onBeforeBoardChange();
         item.checked = checked;
         const input = canvas.querySelector(`[data-testid="checklist-toggle-${CSS.escape(itemId)}"]`);
         const text = input && input.closest(".checklist-label").querySelector(".checklist-text");
         if (text) text.classList.toggle("is-checked", checked);
         onBoardChange();
       },
+      onChecklistAdd,
+      onChecklistDelete,
     };
     for (const card of board.cards) canvas.append(createCardElement(card, actions));
     setMode();
@@ -147,6 +154,8 @@ export function mountCanvas({
     if (!resizeHandle && event.target.closest("button, input, textarea, select, a")) return;
     const card = findCard(cardElement.dataset.cardId);
     if (!card) return;
+    onSelectCard(card.id);
+    onBeforeBoardChange();
 
     const maxZIndex = Math.max(0, ...getBoard().cards.map((entry) => Number(entry.zIndex) || 0));
     card.zIndex = maxZIndex + 1;

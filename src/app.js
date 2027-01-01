@@ -83,6 +83,8 @@ const elements = {
   confirmDialog: document.querySelector("#confirm-dialog"),
   confirmMessage: document.querySelector("#confirm-message"),
   confirmDeleteButton: document.querySelector("#confirm-delete-button"),
+  exportButton: document.querySelector("#export-button"),
+  exportMenu: document.querySelector("#export-menu"),
 };
 
 let boards = [];
@@ -115,6 +117,9 @@ let activationPromise = null;
 let resolveProfileOnboarding = null;
 let resolveGuestImport = null;
 let countdownTimer = null;
+let selectedCardId = null;
+const undoHistory = [];
+const redoHistory = [];
 
 function makeId(prefix) {
   if (globalThis.crypto && typeof globalThis.crypto.randomUUID === "function") {
@@ -479,6 +484,42 @@ function renderBoardSwitcher() {
   }
 }
 
+function snapshotBoard(board = currentBoard) {
+  if (!board) return null;
+  return structuredClone(board);
+}
+
+function pushBoardHistory() {
+  const snapshot = snapshotBoard();
+  if (!snapshot) return;
+  undoHistory.push(snapshot);
+  if (undoHistory.length > 50) undoHistory.shift();
+  redoHistory.length = 0;
+}
+
+function restoreBoardSnapshot(snapshot) {
+  if (!snapshot) return;
+  const boardIndex = boards.findIndex((board) => board.id === snapshot.id);
+  if (boardIndex === -1) boards.push(snapshot);
+  else boards[boardIndex] = snapshot;
+  currentBoard = snapshot;
+  persistBoard(snapshot, true).catch(() => {});
+  canvasController.render();
+  announce("Board change restored.");
+}
+
+function undoBoard() {
+  if (!undoHistory.length) return;
+  redoHistory.push(snapshotBoard());
+  restoreBoardSnapshot(undoHistory.pop());
+}
+
+function redoBoard() {
+  if (!redoHistory.length) return;
+  undoHistory.push(snapshotBoard());
+  restoreBoardSnapshot(redoHistory.pop());
+}
+
 function persistBoard(board = currentBoard, rerender = false) {
   if (!board) return Promise.resolve();
   board.updatedAt = new Date().toISOString();
@@ -538,6 +579,7 @@ function refreshGoalCard(card) {
 function commitGoalAmount(cardId, field, value) {
   const card = currentBoard && currentBoard.cards.find((entry) => entry.id === cardId);
   if (!card || card.type !== "goal" || !["currentAmount", "targetAmount"].includes(field)) return;
+  pushBoardHistory();
   card[field] = value;
   if (field === "targetAmount") {
     card.targetAmountManuallySet = true;
@@ -554,6 +596,7 @@ function toggleGoalMilestone(cardId, month, checked) {
   const card = currentBoard && currentBoard.cards.find((entry) => entry.id === cardId);
   const milestone = card?.monthlyMilestones?.find((entry) => entry.month === month);
   if (!card || !milestone || milestone.checked === checked) return;
+  pushBoardHistory();
   const previousCheckedTotal = sumCheckedMonthlyAmounts(card);
   if (!Number.isFinite(card.monthlyOffset)) {
     card.monthlyOffset = Number(card.currentAmount) - previousCheckedTotal;
@@ -625,6 +668,15 @@ const canvasController = mountCanvas({
   onEditCard: (cardId) => openCardEditor(cardId),
   onDeleteCard: (cardId) => deleteCard(cardId),
   onImageDrop: addDroppedImages,
+  onBeforeBoardChange: pushBoardHistory,
+  onSelectCard: (cardId) => {
+    selectedCardId = cardId;
+    elements.canvas.querySelectorAll(".board-card").forEach((element) => {
+      element.classList.toggle("is-selected", element.dataset.cardId === cardId);
+    });
+  },
+  onChecklistAdd: addCardChecklistItem,
+  onChecklistDelete: deleteCardChecklistItem,
 });
 
 function closeAddCardMenu() {
@@ -798,6 +850,15 @@ function renderCardForm(card) {
     addField({ label: "Note", name: "text", value: card.text, type: "textarea", required: true, placeholder: "Write a reminder to your future self" });
     addField({ label: "Note color", name: "color", value: card.color || "#fff2a8", type: "color", required: true });
   }
+  if (card.type !== "goal") {
+    addField({
+      label: "Milestone checklist (one item per line)",
+      name: "checklist",
+      value: (card.checklist || []).map((item) => item.text).join("\n"),
+      type: "textarea",
+      placeholder: "Pack essentials\nSend the invite",
+    });
+  }
 }
 
 function readCardForm() {
@@ -895,7 +956,32 @@ function readCardForm() {
     updated.color = String(data.get("color"));
     if (!updated.text) throw new Error("Enter a note.");
   }
+  if (updated.type !== "goal") {
+    const previousItems = new Map((draftCard.checklist || []).map((item) => [item.text, item]));
+    updated.checklist = String(data.get("checklist") || "")
+      .split(/\r?\n/)
+      .map((text) => text.trim())
+      .filter(Boolean)
+      .map((text) => previousItems.get(text) || { id: makeId("task"), text, checked: false });
+  }
   return updated;
+}
+
+async function compressImageFile(file) {
+  const bitmap = await createImageBitmap(file);
+  const scale = Math.min(1, 800 / Math.max(bitmap.width, bitmap.height));
+  const width = Math.max(1, Math.round(bitmap.width * scale));
+  const height = Math.max(1, Math.round(bitmap.height * scale));
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const context = canvas.getContext("2d");
+  context.drawImage(bitmap, 0, 0, width, height);
+  for (const quality of [0.75, 0.65, 0.55]) {
+    const dataUrl = canvas.toDataURL("image/jpeg", quality);
+    if (dataUrl.length < 850000) return dataUrl;
+  }
+  return canvas.toDataURL("image/jpeg", 0.45);
 }
 
 async function saveCardForm(event) {
@@ -904,6 +990,7 @@ async function saveCardForm(event) {
   if (!elements.cardForm.reportValidity()) return;
   try {
     const formCard = readCardForm();
+    pushBoardHistory();
     const imageFile = formCard.imageFile;
     delete formCard.imageFile;
     const card = formCard;
@@ -911,8 +998,9 @@ async function saveCardForm(event) {
     const previousCard = index === -1 ? null : currentBoard.cards[index];
     let storedImageId = null;
     if (imageFile) {
-      await mediaStorage.putImage(card.mediaId, imageFile);
-      storedImageId = card.mediaId;
+      card.imageData = await compressImageFile(imageFile);
+      delete card.mediaId;
+      delete card.src;
     }
     const previousCards = currentBoard.cards;
     currentBoard.cards = [...previousCards];
@@ -943,9 +1031,31 @@ async function saveCardForm(event) {
   }
 }
 
+function addCardChecklistItem(cardId, text) {
+  const card = currentBoard?.cards.find((entry) => entry.id === cardId);
+  if (!card) return;
+  pushBoardHistory();
+  card.checklist = Array.isArray(card.checklist) ? card.checklist : [];
+  card.checklist.push({ id: makeId("task"), text, checked: false });
+  persistBoard(currentBoard, true).catch(() => {});
+  canvasController.render();
+  announce("Checklist item added.");
+}
+
+function deleteCardChecklistItem(cardId, itemId) {
+  const card = currentBoard?.cards.find((entry) => entry.id === cardId);
+  if (!card || !Array.isArray(card.checklist)) return;
+  pushBoardHistory();
+  card.checklist = card.checklist.filter((item) => item.id !== itemId);
+  persistBoard(currentBoard, true).catch(() => {});
+  canvasController.render();
+  announce("Checklist item deleted.");
+}
+
 async function deleteCard(cardId) {
   const card = currentBoard && currentBoard.cards.find((entry) => entry.id === cardId);
   if (!card) return;
+  pushBoardHistory();
   const previousCards = currentBoard.cards;
   const imageId = card.mediaId;
   currentBoard.cards = currentBoard.cards.filter((entry) => entry.id !== cardId);
@@ -969,6 +1079,7 @@ async function deleteCard(cardId) {
 
 async function addDroppedImages(files, clientX, clientY) {
   if (!currentBoard) return;
+  pushBoardHistory();
   const imageFiles = files.filter((file) => file.type.startsWith("image/"));
   if (!imageFiles.length) return;
   const bounds = elements.canvas.getBoundingClientRect();
@@ -977,10 +1088,7 @@ async function addDroppedImages(files, clientX, clientY) {
   try {
     for (const [index, file] of imageFiles.entries()) {
       const card = createDefaultCard("image", currentBoard.cards.length + index);
-      const mediaId = makeId("image");
-      await mediaStorage.putImage(mediaId, file);
-      storedImageIds.push(mediaId);
-      card.mediaId = mediaId;
+      card.imageData = await compressImageFile(file);
       card.src = "";
       card.alt = file.name || "Uploaded image";
       card.caption = "";
@@ -1574,7 +1682,100 @@ async function signOutCurrentUser() {
   }
 }
 
+function downloadBlob(filename, blob) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+}
+
+function exportJsonBackup() {
+  if (!currentBoard) return;
+  const snapshot = { exportedAt: new Date().toISOString(), boards };
+  downloadBlob("my-vibeboard-backup.json", new Blob([JSON.stringify(snapshot, null, 2)], { type: "application/json" }));
+  announce("JSON backup downloaded.");
+}
+
+function exportPngSnapshot() {
+  if (!currentBoard) return;
+  const width = Math.max(1280, elements.canvas.clientWidth);
+  const height = Math.max(720, elements.canvas.clientHeight);
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const context = canvas.getContext("2d");
+  const dark = document.documentElement.dataset.theme !== "light";
+  context.fillStyle = dark ? "#211430" : "#3A2452";
+  context.fillRect(0, 0, width, height);
+  context.fillStyle = dark ? "#0E0E12" : "#FFFFFF";
+  context.strokeStyle = dark ? "#3A2452" : "#0A0A0D";
+  context.lineWidth = dark ? 2 : 3;
+  for (const card of currentBoard.cards) {
+    const x = card.x;
+    const y = card.y;
+    context.fillRect(x, y, card.width, card.height);
+    context.strokeRect(x, y, card.width, card.height);
+    context.fillStyle = dark ? "#FFFFFF" : "#0A0A0D";
+    context.font = "700 16px Arial";
+    context.fillText(card.title || card.text || card.caption || card.type, x + 18, y + 32, card.width - 36);
+    context.fillStyle = dark ? "#0E0E12" : "#FFFFFF";
+  }
+  canvas.toBlob((blob) => {
+    if (!blob) return;
+    downloadBlob("my-vibeboard-snapshot.png", blob);
+    announce("PNG snapshot downloaded.");
+  }, "image/png");
+}
+
+function closeExportMenu() {
+  if (!elements.exportMenu) return;
+  elements.exportMenu.hidden = true;
+  elements.exportButton.setAttribute("aria-expanded", "false");
+}
+
 function bindEvents() {
+  elements.exportButton.addEventListener("click", () => {
+    const open = !elements.exportMenu.hidden;
+    elements.exportMenu.hidden = open;
+    elements.exportButton.setAttribute("aria-expanded", String(!open));
+  });
+  elements.exportMenu.addEventListener("click", (event) => {
+    const action = event.target.closest("[data-export-action]")?.dataset.exportAction;
+    if (action === "json") exportJsonBackup();
+    if (action === "png") exportPngSnapshot();
+    closeExportMenu();
+  });
+  document.addEventListener("click", (event) => {
+    if (!event.target.closest(".export-wrap")) closeExportMenu();
+  });
+  document.addEventListener("keydown", (event) => {
+    const typing = event.target.matches("input, textarea, [contenteditable='true']");
+    if (event.key === "Escape") {
+      selectedCardId = null;
+      elements.canvas.querySelectorAll(".board-card").forEach((card) => card.classList.remove("is-selected"));
+      for (const dialog of [elements.cardDialog, elements.boardDialog, elements.confirmDialog]) {
+        if (dialog.open) dialog.close();
+      }
+      closeExportMenu();
+      closeAddCardMenu();
+    }
+    if (typing) return;
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z") {
+      event.preventDefault();
+      if (event.shiftKey) redoBoard();
+      else undoBoard();
+    } else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "y") {
+      event.preventDefault();
+      redoBoard();
+    } else if ((event.key === "Delete" || event.key === "Backspace") && mode === "edit" && selectedCardId) {
+      event.preventDefault();
+      deleteCard(selectedCardId).catch(() => {});
+    }
+  });
   elements.authButton.addEventListener("click", openAuthDialog);
   elements.signoutButton.addEventListener("click", () => signOutCurrentUser());
   document.addEventListener("click", (event) => {

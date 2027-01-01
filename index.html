@@ -5,6 +5,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#3A2452">
     <title>my-VibeBoard — Vision 2027</title>
+    <link rel="manifest" href="./manifest.json">
+    <meta name="theme-color" content="#211430">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="mobile-web-app-capable" content="yes">
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='15' fill='%233A2452'/%3E%3Ctext x='32' y='45' text-anchor='middle' font-family='Arial,sans-serif' font-size='42' font-weight='700' fill='white'%3EV%3C/text%3E%3C/svg%3E">
     <script>
       try {
@@ -98,6 +102,15 @@
               <span id="theme-icon" aria-hidden="true">☼</span>
               <span id="theme-label">Dark</span>
             </button>
+            <div class="export-wrap">
+              <button id="export-button" class="theme-toggle" type="button" data-testid="export-button" aria-haspopup="menu" aria-expanded="false">
+                Export
+              </button>
+              <div id="export-menu" class="add-card-menu export-menu" role="menu" aria-label="Export board" hidden>
+                <button type="button" role="menuitem" data-testid="export-json" data-export-action="json">Export JSON Backup</button>
+                <button type="button" role="menuitem" data-testid="export-png" data-export-action="png">Download PNG Snapshot</button>
+              </div>
+            </div>
             <div class="account-tools">
               <span id="profile-greeting" class="profile-greeting" hidden></span>
               <button id="auth-button" class="auth-button" type="button" data-testid="auth-button">
