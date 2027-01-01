@@ -95,6 +95,7 @@ const elements = {
   mentorAuthorInput: document.querySelector("#mentor-author-input"),
   mentorPhotoUrlInput: document.querySelector("#mentor-photo-url-input"),
   mentorPhotoFileInput: document.querySelector("#mentor-photo-file-input"),
+  mentorPhotoPreviewFrame: document.querySelector("#mentor-photo-preview-frame"),
   mentorFormError: document.querySelector("#mentor-form-error"),
 };
 
@@ -133,6 +134,9 @@ const undoHistory = [];
 const redoHistory = [];
 let mentorPolaroids = [];
 let editingMentorId = null;
+let mentorPhotoManualUrl = false;
+let mentorLookupTimer = null;
+const mentorPhotoCache = new Map();
 
 function makeId(prefix) {
   if (globalThis.crypto && typeof globalThis.crypto.randomUUID === "function") {
@@ -168,6 +172,102 @@ function makeSeedMentors() {
     photoData: "",
     tilt: [-2, 1.5, -1, 2, -1.5, 1, -2, 1.5, -1, 2][index],
   }));
+}
+
+function upgradeThumbWidth(url) {
+  return url.replace(/\/thumb\/(.*)\/\d+px-/i, "/thumb/$1/1000px-");
+}
+
+async function fetchMentorLookup(url) {
+  const controller = new AbortController();
+  const timeout = window.setTimeout(() => controller.abort(), 1800);
+  try {
+    return await fetch(url, { signal: controller.signal });
+  } finally {
+    window.clearTimeout(timeout);
+  }
+}
+
+async function resolveHighResMentorPhoto(name) {
+  const normalized = String(name || "").trim().toLowerCase();
+  if (!normalized) return "";
+  if (mentorPhotoCache.has(normalized)) return mentorPhotoCache.get(normalized);
+
+  try {
+    const directSummaryUrl =
+      `https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(name.trim().replace(/ /g, "_"))}`;
+    const directSummaryResponse = await fetchMentorLookup(directSummaryUrl);
+    if (directSummaryResponse.ok) {
+      const directSummary = await directSummaryResponse.json();
+      if (directSummary.type !== "disambiguation") {
+        let resolved = directSummary?.originalimage?.source || directSummary?.thumbnail?.source || "";
+        if (resolved.includes("/thumb/")) resolved = upgradeThumbWidth(resolved);
+        if (resolved) {
+          mentorPhotoCache.set(normalized, resolved);
+          return resolved;
+        }
+      }
+    }
+  } catch (error) {
+    console.warn("Direct Wikipedia portrait lookup failed.", error);
+  }
+
+  try {
+    const searchUrl =
+      `https://en.wikipedia.org/w/api.php?action=opensearch&search=${encodeURIComponent(name)}&limit=1&namespace=0&format=json&origin=*`;
+    const searchResponse = await fetchMentorLookup(searchUrl);
+    if (searchResponse.ok) {
+      const searchData = await searchResponse.json();
+      const matchedTitle = searchData?.[1]?.[0];
+      if (matchedTitle) {
+        const summaryUrl =
+          `https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(matchedTitle.replace(/ /g, "_"))}`;
+        const summaryResponse = await fetchMentorLookup(summaryUrl);
+        if (summaryResponse.ok) {
+          const summary = await summaryResponse.json();
+          if (summary.type !== "disambiguation") {
+            let resolved = summary?.originalimage?.source || "";
+            if (!resolved) {
+              resolved = summary?.thumbnail?.source || "";
+              if (resolved.includes("/thumb/")) resolved = upgradeThumbWidth(resolved);
+            }
+            if (resolved) {
+              mentorPhotoCache.set(normalized, resolved);
+              return resolved;
+            }
+          }
+        }
+      }
+    }
+  } catch (error) {
+    console.warn("Wikipedia portrait lookup failed.", error);
+  }
+
+  try {
+    const commonsUrl =
+      `https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(name)}&gsrnamespace=6&gsrlimit=5&prop=imageinfo&iiprop=url|size&iiurlwidth=1000&format=json&origin=*`;
+    const response = await fetchMentorLookup(commonsUrl);
+    if (response.ok) {
+      const data = await response.json();
+      for (const page of Object.values(data?.query?.pages || {})) {
+        const title = String(page?.title || "");
+        if (!/\.(jpg|jpeg|png|webp)$/i.test(title)) continue;
+        const image = page?.imageinfo?.[0];
+        const width = Number(image?.thumbwidth || image?.width || 0);
+        if (width > 0 && width < 300) continue;
+        const resolved = image?.thumburl || image?.url || "";
+        if (resolved) {
+          mentorPhotoCache.set(normalized, resolved);
+          return resolved;
+        }
+      }
+    }
+  } catch (error) {
+    console.warn("Commons portrait lookup failed.", error);
+  }
+
+  mentorPhotoCache.set(normalized, "");
+  return "";
 }
 
 function monogram(author) {
@@ -206,6 +306,17 @@ async function loadMentors() {
   } else {
     mentorPolaroids = saved;
   }
+  let changed = false;
+  await Promise.all(mentorPolaroids.map(async (polaroid) => {
+    if (!polaroid.photoData && !polaroid.photoUrl) {
+      const resolved = await resolveHighResMentorPhoto(polaroid.author);
+      if (resolved) {
+        polaroid.photoUrl = resolved;
+        changed = true;
+      }
+    }
+  }));
+  if (changed) await persistMentors();
   renderMentors();
 }
 
@@ -228,7 +339,15 @@ function makeInlineMentorEditor(polaroid, field, element) {
     if (commit) {
       polaroid[field] = input.value.trim();
       if (!polaroid[field]) polaroid[field] = field === "quote" ? "Keep showing up." : "Mentor";
-      persistMentors();
+      if (field === "author" && !polaroid.photoData && !polaroid.photoUrl) {
+        resolveHighResMentorPhoto(polaroid.author).then((resolved) => {
+          polaroid.photoUrl = resolved;
+          persistMentors();
+          renderMentors();
+        });
+      } else {
+        persistMentors();
+      }
     }
     renderMentors();
   };
@@ -251,12 +370,34 @@ function renderMentors() {
     card.className = "mentor-polaroid";
     card.dataset.mentorId = polaroid.id;
     card.dataset.testid = `mentor-polaroid-${polaroid.id}`;
-    card.style.setProperty("--mentor-tilt", `${polaroid.tilt || 0}deg`);
+    const tilt = Number(polaroid.tilt) || 0;
+    card.style.setProperty("--mentor-tilt", `${tilt}deg`);
 
     const pin = document.createElement("span");
     pin.className = "mentor-pushpin";
     pin.setAttribute("aria-hidden", "true");
-    pin.textContent = "📌";
+    const pinTilt = Math.max(-12, Math.min(12, tilt * 5));
+    card.style.setProperty("--pin-tilt", `${pinTilt}deg`);
+    pin.innerHTML = `
+      <svg viewBox="0 0 64 64" width="34" height="34" role="presentation">
+        <defs>
+          <radialGradient id="pinDome-${polaroid.id}" cx="32%" cy="24%" r="70%">
+            <stop offset="0" stop-color="#ffb0a8"/>
+            <stop offset="0.22" stop-color="#ff4d4d"/>
+            <stop offset="0.68" stop-color="#b91c1c"/>
+            <stop offset="1" stop-color="#5c0b0b"/>
+          </radialGradient>
+          <linearGradient id="pinMetal-${polaroid.id}" x1="0" x2="1">
+            <stop stop-color="#4f555a"/><stop offset=".45" stop-color="#f7fafb"/><stop offset=".7" stop-color="#7d858a"/><stop offset="1" stop-color="#292d30"/>
+          </linearGradient>
+        </defs>
+        <ellipse cx="32" cy="54" rx="13" ry="4" fill="rgba(0,0,0,.28)"/>
+        <path d="M29 38h6l3 21c-1.5 2-10.5 2-12 0z" fill="url(#pinMetal-${polaroid.id})"/>
+        <path d="M31 41l2 17" fill="none" stroke="#ffffff" stroke-width="1.2" stroke-linecap="round" opacity=".72"/>
+        <ellipse cx="32" cy="36" rx="12" ry="5" fill="#697075"/>
+        <ellipse cx="32" cy="31" rx="18" ry="15" fill="url(#pinDome-${polaroid.id})"/>
+        <ellipse cx="25" cy="24" rx="6" ry="4" fill="#fff" opacity=".48"/>
+      </svg>`;
 
     const controls = document.createElement("div");
     controls.className = "mentor-controls";
@@ -288,6 +429,15 @@ function renderMentors() {
       image.addEventListener("error", () => {
         image.remove();
         portrait.replaceChildren(makeMentorMonogram(polaroid.author));
+        if (!polaroid.photoData) {
+          polaroid.photoUrl = "";
+          resolveHighResMentorPhoto(polaroid.author).then((resolved) => {
+            if (!resolved) return;
+            polaroid.photoUrl = resolved;
+            persistMentors();
+            renderMentors();
+          });
+        }
       }, { once: true });
       portrait.append(image);
     } else {
@@ -334,21 +484,61 @@ async function compressMentorPortrait(file) {
   const sx = (bitmap.width - side) / 2;
   const sy = (bitmap.height - side) / 2;
   const canvas = document.createElement("canvas");
-  canvas.width = 240;
-  canvas.height = 240;
+  canvas.width = 480;
+  canvas.height = 480;
   const context = canvas.getContext("2d");
   context.fillStyle = "#ffffff";
-  context.fillRect(0, 0, 240, 240);
-  context.drawImage(bitmap, sx, sy, side, side, 0, 0, 240, 240);
-  for (const quality of [0.72, 0.62, 0.52]) {
+  context.fillRect(0, 0, 480, 480);
+  context.drawImage(bitmap, sx, sy, side, side, 0, 0, 480, 480);
+  for (const quality of [0.88, 0.82, 0.76]) {
     const dataUrl = canvas.toDataURL("image/jpeg", quality);
-    if (dataUrl.length < 33000) return dataUrl;
+    if (dataUrl.length < 250000) return dataUrl;
   }
-  return canvas.toDataURL("image/jpeg", 0.45);
+  return canvas.toDataURL("image/jpeg", 0.7);
+}
+
+function showMentorPhotoPreview(source) {
+  elements.mentorPhotoPreviewFrame.replaceChildren();
+  if (!source) return;
+  const image = document.createElement("img");
+  image.src = source;
+  image.alt = "Mentor portrait preview";
+  image.addEventListener("error", () => {
+    elements.mentorPhotoPreviewFrame.replaceChildren(makeMentorMonogram(elements.mentorAuthorInput.value.trim()));
+  }, { once: true });
+  elements.mentorPhotoPreviewFrame.append(image);
+}
+
+function scheduleMentorPhotoLookup() {
+  if (mentorPhotoManualUrl || elements.mentorPhotoFileInput.files?.length) return;
+  if (mentorLookupTimer) window.clearTimeout(mentorLookupTimer);
+  mentorLookupTimer = window.setTimeout(async () => {
+    const name = elements.mentorAuthorInput.value.trim();
+    if (!name) return;
+    let resolved = "";
+    try {
+      const directUrl =
+        `https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(name.replace(/ /g, "_"))}`;
+      const directResponse = await fetchMentorLookup(directUrl);
+      if (directResponse.ok) {
+        const summary = await directResponse.json();
+        resolved = summary?.originalimage?.source || summary?.thumbnail?.source || "";
+        if (resolved.includes("/thumb/")) resolved = upgradeThumbWidth(resolved);
+      }
+    } catch (error) {
+      console.warn("Mentor portrait preview lookup failed.", error);
+    }
+    if (!resolved) resolved = await resolveHighResMentorPhoto(name);
+    if (!mentorPhotoManualUrl && !elements.mentorPhotoFileInput.files?.length) {
+      elements.mentorPhotoUrlInput.value = resolved;
+      showMentorPhotoPreview(resolved);
+    }
+  }, 500);
 }
 
 function openMentorDialog(mentorId = null) {
   editingMentorId = mentorId;
+  mentorPhotoManualUrl = false;
   const mentor = mentorId ? mentorPolaroids.find((item) => item.id === mentorId) : null;
   elements.mentorDialogTitle.textContent = mentor ? "Edit Polaroid" : "Add Polaroid";
   elements.mentorQuoteInput.value = mentor?.quote || "";
@@ -356,6 +546,9 @@ function openMentorDialog(mentorId = null) {
   elements.mentorPhotoUrlInput.value = mentor?.photoData ? "" : mentor?.photoUrl || "";
   elements.mentorPhotoFileInput.value = "";
   elements.mentorFormError.textContent = "";
+  elements.mentorPhotoPreviewFrame.replaceChildren();
+  const existingSource = mentor?.photoData || mentor?.photoUrl || "";
+  if (existingSource) showMentorPhotoPreview(existingSource);
   elements.mentorDialog.showModal();
   elements.mentorQuoteInput.focus();
 }
@@ -372,9 +565,17 @@ async function saveMentorForm(event) {
     elements.mentorFormError.textContent = "Quote and author are required.";
     return;
   }
+  const saveButton = elements.mentorForm.querySelector('[data-testid="mentor-save-button"]');
+  const originalSaveText = saveButton.textContent;
   try {
     let photoData = "";
     if (file) photoData = await compressMentorPortrait(file);
+    let resolvedPhotoUrl = photoUrl;
+    if (!photoData && !resolvedPhotoUrl) {
+      saveButton.textContent = "Finding best photo...";
+      saveButton.disabled = true;
+      resolvedPhotoUrl = await resolveHighResMentorPhoto(author);
+    }
     const isEditing = Boolean(editingMentorId);
     if (editingMentorId) {
       const mentor = mentorPolaroids.find((item) => item.id === editingMentorId);
@@ -384,9 +585,14 @@ async function saveMentorForm(event) {
         if (photoData) {
           mentor.photoData = photoData;
           mentor.photoUrl = "";
-        } else if (photoUrl) {
+        } else if (resolvedPhotoUrl) {
           mentor.photoData = "";
-          mentor.photoUrl = photoUrl;
+          mentor.photoUrl = resolvedPhotoUrl;
+        } else if (mentor.photoData) {
+          // Preserve an existing local photo when no replacement was selected.
+        } else {
+          mentor.photoData = "";
+          mentor.photoUrl = "";
         }
       }
     } else {
@@ -394,7 +600,7 @@ async function saveMentorForm(event) {
         id: makeId("mentor"),
         author,
         quote,
-        photoUrl,
+        photoUrl: resolvedPhotoUrl,
         photoData,
         tilt: [-2, 1.5, -1, 2, -1.5, 1, -2, 1.5, -1, 2][mentorPolaroids.length % 10],
       });
@@ -406,6 +612,9 @@ async function saveMentorForm(event) {
     announce(isEditing ? "Polaroid updated." : "Polaroid added.");
   } catch (error) {
     elements.mentorFormError.textContent = `Couldn't save the polaroid: ${error.message}`;
+  } finally {
+    saveButton.textContent = originalSaveText;
+    saveButton.disabled = false;
   }
 }
 
@@ -2026,6 +2235,19 @@ function closeExportMenu() {
 function bindEvents() {
   elements.addPolaroidButton.addEventListener("click", () => openMentorDialog());
   elements.mentorForm.addEventListener("submit", saveMentorForm);
+  elements.mentorAuthorInput.addEventListener("input", scheduleMentorPhotoLookup);
+  elements.mentorAuthorInput.addEventListener("blur", scheduleMentorPhotoLookup);
+  elements.mentorPhotoUrlInput.addEventListener("input", () => {
+    mentorPhotoManualUrl = true;
+    showMentorPhotoPreview(elements.mentorPhotoUrlInput.value.trim());
+  });
+  elements.mentorPhotoFileInput.addEventListener("change", () => {
+    const file = elements.mentorPhotoFileInput.files?.[0];
+    if (!file) return;
+    compressMentorPortrait(file).then(showMentorPhotoPreview).catch(() => {
+      elements.mentorPhotoPreviewFrame.replaceChildren(makeMentorMonogram(elements.mentorAuthorInput.value.trim()));
+    });
+  });
   for (const closeButton of elements.mentorDialog.querySelectorAll("[data-mentor-close]")) {
     closeButton.addEventListener("click", () => {
       editingMentorId = null;

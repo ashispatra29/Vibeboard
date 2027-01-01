@@ -19,7 +19,7 @@
     </script>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Courgette&family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&family=Satisfy&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@600;700&family=Courgette&family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&family=Satisfy&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="./src/styles.css">
     <script type="module" src="./src/app.js"></script>
   </head>
@@ -282,6 +282,10 @@
           <div class="form-field">
             <label class="field-label" for="mentor-photo-file-input">Or upload a local portrait</label>
             <input id="mentor-photo-file-input" name="photoFile" type="file" accept="image/*" data-testid="mentor-photo-file-input">
+          </div>
+          <div class="mentor-photo-preview" data-testid="mentor-photo-preview">
+            <span class="mentor-photo-preview-label">Portrait preview</span>
+            <div id="mentor-photo-preview-frame" class="mentor-photo-preview-frame"></div>
           </div>
         </div>
         <p id="mentor-form-error" class="form-error" role="alert"></p>

@@ -134,6 +134,17 @@ test("renders mentor corkboard and supports add and inline edit", async ({ page 
   await page.getByTestId("continue-local").click();
 
   await expect(page.getByTestId("mentor-corkboard")).toBeVisible();
+  const corkboardVisual = await page.getByTestId("mentor-corkboard").evaluate((element) => {
+    const style = getComputedStyle(element);
+    return {
+      backgroundImage: style.backgroundImage,
+      borderImage: style.borderImageSource,
+      insetShadow: style.boxShadow,
+    };
+  });
+  expect(corkboardVisual.backgroundImage).not.toBe("none");
+  expect(corkboardVisual.borderImage).not.toBe("none");
+  expect(corkboardVisual.insetShadow).toContain("rgba");
   await expect(page.getByTestId("mentor-polaroids").locator(".mentor-polaroid")).toHaveCount(10);
   await page.getByTestId("add-polaroid-button").click();
   await expect(page.getByTestId("mentor-quote-input")).toBeVisible();
@@ -152,4 +163,72 @@ test("renders mentor corkboard and supports add and inline edit", async ({ page 
   await expect(page.locator(".mentor-polaroid").filter({ hasText: "Updated Mentor" }).locator(".mentor-author")).toHaveText("— Updated Mentor");
 
   expect(consoleErrors).toEqual([]);
+});
+
+test("auto-resolves mentor portraits with manual and local priority", async ({ page }) => {
+  test.setTimeout(60000);
+  await page.route("https://en.wikipedia.org/**", async (route) => {
+    const url = route.request().url();
+    if (url.includes("/w/api.php")) {
+      await route.fulfill({
+        contentType: "application/json",
+        headers: { "Access-Control-Allow-Origin": "*" },
+        body: JSON.stringify([ "Test Mentor", ["Test Mentor"], [""], [""] ]),
+      });
+    } else {
+      await route.fulfill({
+        contentType: "application/json",
+        headers: { "Access-Control-Allow-Origin": "*" },
+        body: JSON.stringify({
+          type: "standard",
+          originalimage: {
+            source: "https://upload.wikimedia.org/test-original-portrait.jpg",
+          },
+        }),
+      });
+    }
+  });
+  await page.route("https://commons.wikimedia.org/**", async (route) => {
+    await route.fulfill({
+      contentType: "application/json",
+      headers: { "Access-Control-Allow-Origin": "*" },
+      body: JSON.stringify({
+        type: "standard",
+        originalimage: {
+          source: "https://upload.wikimedia.org/test-original-portrait.jpg",
+        },
+      }),
+    });
+  });
+  await page.setViewportSize({ width: 1366, height: 900 });
+  await page.goto(baseURL);
+  await page.getByTestId("continue-local").click();
+  await page.getByTestId("add-polaroid-button").click();
+  await page.getByTestId("mentor-author-input").fill("Test Mentor");
+  await expect(page.getByTestId("mentor-photo-url-input")).toHaveValue(
+    "https://upload.wikimedia.org/test-original-portrait.jpg",
+    { timeout: 10000 },
+  );
+
+  await page.getByTestId("mentor-photo-url-input").fill("https://example.com/manual-portrait.jpg");
+  await page.getByTestId("mentor-quote-input").fill("Manual URL should win.");
+  await page.getByTestId("mentor-save-button").click();
+  await expect(page.locator(".mentor-polaroid").filter({ hasText: "Manual URL should win." })).toBeVisible();
+
+  await page.getByTestId("add-polaroid-button").click();
+  await page.getByTestId("mentor-author-input").fill("Local Mentor");
+  await page.getByTestId("mentor-photo-url-input").fill("https://example.com/ignored.jpg");
+  await page.getByTestId("mentor-photo-file-input").setInputFiles({
+    name: "portrait.png",
+    mimeType: "image/png",
+    buffer: Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFElEQVR42mNkYPj/nwAIFwIDjQADAAsQ6XyZ7G2wAAAAAElFTkSuQmCC",
+      "base64",
+    ),
+  });
+  await page.getByTestId("mentor-quote-input").fill("Local file should win.");
+  await page.getByTestId("mentor-save-button").click();
+  const localCard = page.locator(".mentor-polaroid").filter({ hasText: "Local Mentor" });
+  await expect(localCard).toBeVisible();
+  await expect(localCard.locator(".mentor-portrait img")).toHaveAttribute("src", /^data:image\/jpeg;base64,/);
 });
