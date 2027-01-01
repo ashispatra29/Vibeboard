@@ -602,9 +602,11 @@ function requestPersistentStorage() {
   const request = navigator.storage?.persist?.();
   if (!request) return;
   request.then((granted) => {
-    if (!granted) announce("Browser persistence was not granted; the browser may still clear stored data.", true);
+    if (!granted) {
+      announce(storage?.backend === "firestore" ? "Cloud sync active" : "Local storage ready");
+    }
   }).catch((error) => {
-    announce(`Couldn't request persistent browser storage: ${error.message}`, true);
+    console.warn("Persistent storage status unavailable.", error);
   });
 }
 

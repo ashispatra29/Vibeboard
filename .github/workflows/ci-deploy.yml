@@ -1,4 +1,4 @@
-name: VibeBoard CI and Deploy
+name: VibeBoard CI
 
 on:
   push:
@@ -37,23 +37,3 @@ jobs:
           trap 'kill "$server_pid"' EXIT
           curl --fail --retry 10 --retry-connrefused --retry-delay 1 "$VIBEBOARD_URL/" > /dev/null
           npx playwright test
-
-  deploy:
-    name: Deploy to Netlify
-    needs: playwright
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-
-      - name: Deploy static site
-        uses: nwtgck/actions-netlify@v3.0.0
-        with:
-          publish-dir: .
-          production-deploy: true
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-          deploy-message: "Production deploy from ${{ github.sha }}"
-        env:
-          NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
-          NETLIFY_SITE_ID: ${{ secrets.NETLIFY_SITE_ID }}
